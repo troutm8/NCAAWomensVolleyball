@@ -25,8 +25,9 @@ export const scoreboardGame = z.object({
   gameState: z.enum(["pre", "live", "final"]).or(z.string()),
   startDate: z.string().optional(), // MM/DD/YYYY
   currentPeriod: z.string().optional(),
-  bracketId: z.string().optional(),
-  bracketRound: z.string().optional(),
+  // Empty strings in the regular season; numbers (115, 1) once a game is in the tournament.
+  bracketId: z.union([z.string(), z.number()]).optional(),
+  bracketRound: z.union([z.string(), z.number()]).optional(),
 });
 
 export const scoreboardSchema = z.object({
@@ -157,6 +158,51 @@ export async function fetchStatTable(scope: "individual" | "team", statId: numbe
 export async function fetchBoxscore(gameId: string): Promise<NcaaBoxscore> {
   const raw = await fetchJson(`${NCAA_API_BASE}/game/${gameId}/boxscore`);
   return boxscoreSchema.parse(raw);
+}
+
+const bracketTeam = z.object({
+  seoname: z.string(),
+  nameShort: z.string(),
+  seed: z.number().nullable().optional(),
+  isTop: z.boolean(),
+  isHome: z.boolean().nullable().optional(),
+  isWinner: z.boolean().nullable().optional(),
+  score: z.number().nullable().optional(),
+});
+
+export const bracketGame = z.object({
+  contestId: z.coerce.string(),
+  /** Round in the hundreds, game in the units: 101–132 first round, ..., 601 the final. */
+  bracketPositionId: z.number().int().min(101).max(699),
+  victorBracketPositionId: z.number().int().nullable(),
+  victorGamePosition: z.enum(["Top", "Bottom"]).nullable(),
+  gameState: z.string(),
+  startDate: z.string().nullable().optional(), // MM/DD/YYYY, or "" when not yet scheduled
+  startTimeEpoch: z.number().nullable().optional(),
+  hasStartTime: z.boolean().nullable().optional(),
+  broadcaster: z.object({ name: z.string() }).nullable().optional(),
+  teams: z.array(bracketTeam),
+});
+
+export const bracketSchema = z.object({
+  championships: z
+    .array(
+      z.object({
+        title: z.string(),
+        year: z.number(),
+        championshipId: z.number(),
+        games: z.array(bracketGame),
+        rounds: z.array(z.object({ roundNumber: z.number(), title: z.string() })),
+      }),
+    )
+    .min(1),
+});
+export type NcaaBracket = z.infer<typeof bracketSchema>;
+export type NcaaBracketGame = z.infer<typeof bracketGame>;
+
+export async function fetchBracket(year: number): Promise<NcaaBracket> {
+  const raw = await fetchJson(`${NCAA_API_BASE}/brackets/${SPORT}/${year}`);
+  return bracketSchema.parse(raw);
 }
 
 /** ncaa.com writes dates as MM/DD/YYYY; return YYYY-MM-DD. */

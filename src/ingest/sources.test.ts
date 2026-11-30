@@ -5,6 +5,7 @@ import * as espn from "./sources/espn";
 import * as ncaa from "./sources/ncaa";
 import { normalizeName, stripVotes, tokenOverlap } from "./names";
 import { isCurrentSeasonLabel } from "./jobs/rankings";
+import { bracketProblems, bracketRows } from "./jobs/bracket";
 
 const fx = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8"));
 
@@ -48,6 +49,37 @@ describe("ncaa.com payloads", () => {
     expect(b.teamBoxscore[0].teamStats?.kills).toBeTruthy();
     // teams[].teamId is a string upstream, teamBoxscore[].teamId a number: both coerce
     expect(b.teams.map((t) => t.teamId)).toContain(b.teamBoxscore[0].teamId);
+  });
+  it("parses a tournament scoreboard, where bracketId and bracketRound are numbers", () => {
+    const b = ncaa.scoreboardSchema.parse(fx("ncaa-scoreboard-tournament.json"));
+    expect(b.games[0].game.bracketId).toBe(126);
+    expect(b.games[0].game.bracketRound).toBe(1);
+  });
+  it("parses the 2026 bracket into 63 games with regions and the advancement tree", () => {
+    const champ = ncaa.bracketSchema.parse(fx("ncaa-bracket.json")).championships[0];
+    expect(bracketProblems(champ, 2026)).toEqual([]);
+    expect(bracketProblems(champ, 2027)).toEqual(["bracket is for 2026, not 2027"]);
+    const { rows, unknown } = bracketRows(champ);
+    expect(unknown).toEqual([]);
+    expect(rows).toHaveLength(63);
+    const byPos = new Map(rows.map((r) => [r.position, r]));
+    // Every game but the final feeds exactly one slot of a game in the next round.
+    const fed = new Map<string, number>();
+    for (const r of rows) if (r.nextPosition) fed.set(`${r.nextPosition}:${r.nextSlot}`, (fed.get(`${r.nextPosition}:${r.nextSlot}`) ?? 0) + 1);
+    expect(fed.size).toBe(62);
+    expect([...fed.values()].every((n) => n === 1)).toBe(true);
+    expect(byPos.get(601)).toMatchObject({ round: 6, region: null, nextPosition: null, roundTitle: "Championship" });
+    // Four regions of 16 teams, each seeded 1-8.
+    const first = rows.filter((r) => r.round === 1);
+    for (const region of [1, 2, 3, 4]) {
+      const seeds = first.filter((r) => r.region === region).flatMap((r) => [r.topSeed, r.bottomSeed]).filter((s) => s != null);
+      expect(seeds.sort((a, b) => a! - b!)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+    expect(byPos.get(126)).toMatchObject({ topSlug: "ga-southern", bottomSlug: "stanford", bottomSeed: 7, region: 4, matchId: expect.any(String) });
+    // Unknown teams are refused, not invented.
+    const strict = bracketRows(champ, (slug) => slug !== "fdu");
+    expect(strict.unknown).toEqual(["fdu"]);
+    expect(strict.rows.find((r) => r.position === 101)?.bottomSlug).toBeNull();
   });
   it("parses an individual stat table", () => {
     const t = ncaa.tableSchema.parse(fx("ncaa-stat-individual.json"));

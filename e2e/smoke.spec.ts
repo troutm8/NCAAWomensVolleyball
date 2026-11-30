@@ -10,6 +10,8 @@ const FEATURED = "Stanford";
 const SEASON_YEAR = 2026;
 /** A Saturday early in the season with a full slate, long since final. */
 const PAST_DATE = "2026-09-12";
+/** The bracket is published this day; RPI stops being the thing to watch after it. */
+const SELECTION_DAY = "2026-11-29";
 /** Set by CI on main: stale data fails instead of warning. */
 const STRICT_FRESHNESS = process.env.E2E_STRICT_FRESHNESS === "1";
 
@@ -176,8 +178,27 @@ test.describe("match", () => {
 });
 
 test.describe("bracket", () => {
-  test("projects a 64-team field with 16 seeds and consistent bid counts", async ({ page }) => {
+  test("shows the real bracket once it is loaded, or the projection before", async ({ page }) => {
     await visit(page, "/bracket");
+    const h1 = (await page.locator("h1").textContent())?.trim();
+    if (h1 === "Bracketology") {
+      // Not loaded yet: the projection stands in, and says so after selection day.
+      test.info().annotations.push({ type: "note", description: "real bracket not loaded; /bracket shows the projection" });
+      return;
+    }
+    expect(h1).toBe("NCAA Tournament");
+    await expect(page.getByTestId("bracket-summary")).toHaveText(/^64-team field · 4 regions · \d+ of 63 matches played/);
+    await expect(page.locator("[data-bracket-game]")).toHaveCount(63);
+    // Four regions of eight first-round games, then the Final Four card.
+    await expect(page.getByRole("heading", { name: /region$/i })).toHaveCount(4);
+    await expect(page.getByRole("heading", { name: /Final Four/ })).toBeVisible();
+    // The featured team is placed: seeded or not, alive, out or champion.
+    await expect(page.getByText(new RegExp(`${FEATURED}.*(is the No\\. \\d seed|is unseeded|went out in|won the national championship)|featured team is not in the field`))).toBeVisible();
+    await expect(page.getByRole("heading", { name: "How the projection did" })).toBeVisible();
+  });
+
+  test("projects a 64-team field with 16 seeds and consistent bid counts", async ({ page }) => {
+    await visit(page, "/bracket?view=projection");
     await expect(page.locator("h1")).toHaveText("Bracketology");
 
     const summary = await page.getByText(/Projected \d+-team field/).textContent();
@@ -211,7 +232,7 @@ test.describe("data freshness", () => {
   }
 
   test("the last ingest and the RPI table are recent", async ({ page }) => {
-    await visit(page, "/bracket");
+    await visit(page, "/bracket?view=projection");
 
     // Footer: "Data last updated Tue, Oct 13, 2:33 PM PDT" (no year; assume the current one).
     const footer = (await page.locator("footer").textContent()) ?? "";
@@ -229,6 +250,8 @@ test.describe("data freshness", () => {
     expect(thru, `bracket names the RPI through-date: ${intro}`).not.toBeNull();
     const rpiDate = new Date(`${thru![1]} ${thru![2]} ${thru![3]} 12:00 UTC`);
     const daysSinceRpi = (now.getTime() - rpiDate.getTime()) / 86_400_000;
-    report(daysSinceRpi <= 14, `RPI is ${daysSinceRpi.toFixed(0)} days old (through ${thru![1]} ${thru![2]} ${thru![3]})`);
+    // The RPI freezes with the regular season, so after selection day an old table is expected.
+    const beforeSelection = now.toISOString().slice(0, 10) < SELECTION_DAY;
+    report(!beforeSelection || daysSinceRpi <= 14, `RPI is ${daysSinceRpi.toFixed(0)} days old (through ${thru![1]} ${thru![2]} ${thru![3]})`);
   });
 });

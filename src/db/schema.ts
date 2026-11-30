@@ -174,6 +174,41 @@ export const statLeaders = pgTable(
   (t) => [index("stat_leaders_lookup").on(t.scope, t.statId, t.asOf)],
 );
 
+/**
+ * The NCAA tournament bracket as ncaa.com publishes it: 63 games for a 64-team field.
+ *
+ * Positions follow ncaa.com's numbering, round in the hundreds: 101–132 first round, 201–216
+ * second, 301–308 regional semifinals, 401–404 regional finals, 501–502 national semifinals,
+ * 601 the final. Team slots fill in as the feed advances winners; results themselves come
+ * from `matches` (joined on `match_id`, which is the ncaa.com game id) so they never drift.
+ */
+export const bracketGames = pgTable(
+  "bracket_games",
+  {
+    season: integer("season").notNull(),
+    position: integer("position").notNull(),
+    round: integer("round").notNull(),
+    roundTitle: text("round_title").notNull(),
+    /** 1–4 through the regional final, null for the national semifinals and final. */
+    region: integer("region"),
+    matchId: text("match_id").notNull(),
+    /** Where the winner goes, and into which slot of that game. Null for the final. */
+    nextPosition: integer("next_position"),
+    nextSlot: text("next_slot").$type<"top" | "bottom">(),
+    topSlug: text("top_slug").references(() => teams.slug),
+    topSeed: integer("top_seed"),
+    bottomSlug: text("bottom_slug").references(() => teams.slug),
+    bottomSeed: integer("bottom_seed"),
+    /** Winner as the bracket feed reports it; `matches` is checked first. */
+    winnerSlug: text("winner_slug").references(() => teams.slug),
+    gameDate: date("game_date"),
+    startTime: timestamp("start_time", { withTimezone: true }),
+    broadcast: text("broadcast"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.season, t.position] })],
+);
+
 export const ingestRuns = pgTable("ingest_runs", {
   id: serial("id").primaryKey(),
   job: text("job").notNull(),
@@ -188,6 +223,7 @@ export const ingestRuns = pgTable("ingest_runs", {
 export type Team = typeof teams.$inferSelect;
 export type Match = typeof matches.$inferSelect;
 export type Ranking = typeof rankings.$inferSelect;
+export type BracketGame = typeof bracketGames.$inferSelect;
 export type StatLeader = typeof statLeaders.$inferSelect;
 export type MatchTeamStat = typeof matchTeamStats.$inferSelect;
 export type MatchPlayerStat = typeof matchPlayerStats.$inferSelect;

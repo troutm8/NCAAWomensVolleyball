@@ -7,19 +7,32 @@
  *   pnpm ingest boxscores [--team slug] [--conference slug] [--limit N] [--refresh]
  *   pnpm ingest rankings [--poll avca|rpi|committee]
  *   pnpm ingest stats
+ *   pnpm ingest bracket                    # the NCAA tournament bracket (from selection day)
  *   pnpm ingest backfill                   # full season: scores, teams, rankings, stats, boxscores
  *   pnpm ingest nightly                    # last 3 days + next 7 days of scores, rankings, stats, new boxscores
  */
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { ingestRuns } from "@/db/schema";
-import { SEASON_END, SEASON_START, addDays, dateRange, isValidYmd, todayEastern } from "@/lib/season";
+import { SELECTION_DAY, SEASON_END, SEASON_START, addDays, dateRange, isValidYmd, todayEastern } from "@/lib/season";
 import { ingestScores } from "./jobs/scores";
 import { linkTeams } from "./jobs/teams";
 import { ingestBoxscores } from "./jobs/boxscores";
 import { ingestRankings } from "./jobs/rankings";
 import { ingestStats } from "./jobs/stats";
+import { ingestBracket } from "./jobs/bracket";
 import { log } from "./jobs/common";
+
+/** Refresh the bracket as part of a larger job: only once it exists, and never fatally. */
+async function refreshBracket(db: Parameters<typeof ingestBracket>[0], today: string): Promise<number> {
+  if (today < SELECTION_DAY) return 0;
+  try {
+    return await ingestBracket(db);
+  } catch (err) {
+    log("bracket failed:", (err as Error).message);
+    return 0;
+  }
+}
 
 function parseArgs(argv: string[]) {
   const [job, ...rest] = argv;
@@ -45,7 +58,7 @@ function str(v: string | true | undefined): string | undefined {
 async function main() {
   const { job, flags } = parseArgs(process.argv.slice(2));
   if (!job) {
-    console.error("usage: pnpm ingest <scores|today|teams|boxscores|rankings|stats|backfill|nightly> [flags]");
+    console.error("usage: pnpm ingest <scores|today|teams|boxscores|rankings|stats|bracket|backfill|nightly> [flags]");
     process.exit(2);
   }
   const holder = await getDb();
@@ -65,6 +78,10 @@ async function main() {
       }
       case "today":
         rows = await ingestScores(db, [addDays(today, -1), today, addDays(today, 1)]);
+        rows += await refreshBracket(db, today);
+        break;
+      case "bracket":
+        rows = await ingestBracket(db);
         break;
       case "teams":
         rows = await linkTeams(db, { rebuild: flags.rebuild === true });
@@ -94,6 +111,7 @@ async function main() {
         rows += await ingestRankings(db);
         rows += await ingestStats(db);
         rows += await ingestBoxscores(db, { limit: flags.limit ? Number(flags.limit) : undefined });
+        rows += await refreshBracket(db, today);
         break;
       }
       case "nightly": {
@@ -101,6 +119,7 @@ async function main() {
         rows += await ingestRankings(db);
         rows += await ingestStats(db);
         rows += await ingestBoxscores(db);
+        rows += await refreshBracket(db, today);
         break;
       }
       default:

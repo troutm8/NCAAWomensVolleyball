@@ -61,6 +61,7 @@ pnpm ingest backfill          # whole season, ~40 min, mostly box scores
 pnpm ingest rankings [--poll avca|rpi|committee]
 pnpm ingest boxscores [--team slug] [--limit N] [--refresh]
 pnpm ingest teams [--rebuild] # rebuild the ncaa.com → ESPN crosswalk
+pnpm ingest bracket           # NCAA tournament bracket; today/nightly refresh it from selection day
 
 node scripts/screenshots.mjs  # needs: pnpm playwright install chromium
 ```

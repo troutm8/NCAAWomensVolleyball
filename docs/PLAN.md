@@ -1,7 +1,7 @@
 # NCAA Women's Volleyball Dashboard — 2026 Season Plan
 
-Written 2026-10-10. Status: Phase 0–2 built on 2026-10-10 (see "Build log" at the end);
-Phases 3–4 in progress.
+Written 2026-10-10. Status: Phases 0–4 built (see "Build log" at the end); the real bracket
+loaded on selection day, 2026-11-29. Phase 5 (December polish) next.
 
 ## 1. What we are building
 
@@ -369,3 +369,50 @@ page for Nov 29, fed by the real field; Playwright smoke tests in CI.
 
 Still to do, in order: committee Top 16 parser check when the first 2026 reveal posts (guard
 is in, the reveal is not); bracket page for Nov 29, fed by the real field.
+
+**2026-11-29, selection day.** The real bracket is loaded (plan step 22).
+
+- **Source: `/brackets/volleyball-women/d1/2026` on the ncaa-api mirror.** It returns all 63
+  games of the championship with ncaa.com's bracket positions (round × 100 + index: 101–132
+  first round through 601 the final), `victorBracketPositionId` / `victorGamePosition` for
+  the tree, seeds, and a `contestId` that is the same ncaa.com game id `matches` is keyed
+  on. The feed's `sectionId` is the *round*, not the region, and its four regions have no
+  names, so `regionOf` in `src/lib/bracket.ts` reads the region off the position and the
+  page names each region after its 1 seed ("Pittsburgh region"). Fixture saved as
+  `src/ingest/fixtures/ncaa-bracket.json`. No manual CSV fallback was needed: the feed was
+  complete on the night, and once stored the bracket no longer depends on it.
+- **The format differs from what the bracketology assumed.** The committee seeded eight
+  teams in each of four regions (32 seeds), not 16 national seeds, and every first-round
+  game is hosted by its seeded team. The projection is left as it was and kept at
+  `/bracket?view=projection` for comparison: it had 61 of the 64 teams in the field (missed
+  Miami (FL), San Diego and LMU; had Michigan, Utah and Saint Mary's instead) and 29 of the 32
+  seeded teams in its top 32. Stanford is the No. 7 seed in the Pittsburgh region; the
+  projection had it 28th overall.
+- **`bracket_games` stores shape and slots; results are derived.** One row per game (migration
+  `0002`), keyed on (season, position) so 2027 can reuse it. `resolveBracket` joins each
+  game to `matches` by `match_id`, decides winners from final set counts (falling back to
+  the feed's `isWinner` flag) and advances them into the next game, so the bracket fills in
+  from the 20-minute score refresh even if the bracket feed lags. Ingest refuses unknown
+  team slugs and skips any feed that is not 63 games, 64 first-round teams and the season year.
+- **`today`, `nightly` and `backfill` refresh the bracket** from `SELECTION_DAY` (now in
+  `src/lib/season.ts`), and a bracket failure is logged without failing the scores job.
+  `pnpm ingest bracket` runs it alone; the workflow's manual-dispatch list includes it.
+- **Bug fixed before it bit: tournament scoreboards carry numeric `bracketId` and
+  `bracketRound`** (`115`, `1`), where the Zod schema expected strings. Every scoreboard
+  from December 3 on would have failed to parse, and because `ingestScores` stops at the
+  first bad date, the nightly job (which reads the next seven days) would have started
+  failing on the first run after the bracket posted. Both are now string-or-number, with a
+  tournament scoreboard fixture.
+- **Smoke tests.** The `/bracket` test asserts the real bracket (63 games, 4 regions, the
+  Final Four card, the featured team placed) or passes with a note when it is not loaded;
+  the projection test moved to `?view=projection`. The freshness test used to read the RPI
+  through-date from a sentence that only rendered before selection day, so it would have
+  failed on `main` from today. That sentence now always renders on the projection view,
+  and the 14-day RPI check applies only before selection day, since the RPI freezes with
+  the regular season.
+- Loaded into Neon from this Mac: migration applied, 63 bracket games, and the 32
+  first-round matches for December 3–4.
+
+Still to do, in order: home page tournament mode (Stanford's path first, Final Four mode
+for December 17–20); a tighter score refresh during tournament match windows (GitHub's cron
+has been firing every few hours, not every 20 minutes); season archive for 2027.

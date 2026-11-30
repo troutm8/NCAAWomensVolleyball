@@ -3,6 +3,8 @@ export const SEASON_YEAR = 2026;
 export const SEASON_START = "2026-08-21";
 /** Championship match date. */
 export const SEASON_END = "2026-12-20";
+/** Selection show: the 64-team bracket is published on this day. */
+export const SELECTION_DAY = "2026-11-29";
 export const FEATURED_TEAM = process.env.FEATURED_TEAM ?? "stanford";
 
 export const MILESTONES: { date: string; label: string }[] = [

@@ -15,6 +15,13 @@
       "when": 1791596183695,
       "tag": "0001_rankings_ties",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796019540107,
+      "tag": "0002_bracket_games",
+      "breakpoints": true
     }
   ]
 }

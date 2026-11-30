@@ -10,7 +10,7 @@ import { and, desc, eq, ne, or } from "drizzle-orm";
 import { db } from "@/db/client";
 import { matches, rankings, teams, type Match, type Team } from "@/db/schema";
 import { computeRecord, confName, type TeamRecord } from "./queries";
-import { todayEastern } from "./season";
+import { SELECTION_DAY, todayEastern } from "./season";
 import { AUTO_BID_OVERRIDES, NO_AUTO_BID } from "./auto-bid-overrides";
 
 /** 64-team field: one auto-bid per conference, the rest at-large. */
@@ -329,7 +329,7 @@ export function buildBracketology(input: BracketologyInput): Bracketology {
     rpiAsOf: input.rpiAsOf,
     avcaAsOf: input.avcaAsOf,
     rpiTotal,
-    selectionDone: today >= "2026-11-29",
+    selectionDone: today >= SELECTION_DAY,
   };
 }
 

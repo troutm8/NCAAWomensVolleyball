@@ -19,7 +19,10 @@ Plan and design notes: [docs/PLAN.md](docs/PLAN.md).
   score refreshes every 20 minutes on match days.
 - **Web app**: Next.js 15 App Router, server-rendered from the database. The home page and
   scores page overlay live set scores from `/api/live` while matches are in progress.
-- **Bracketology**: `/bracket` projects the 64-team field, seeds 1–16 and the conference
+- **Tournament**: from selection day `/bracket` shows the real 64-team bracket from ncaa.com,
+  with results read from the same `matches` rows as the scores pages and winners advanced
+  as they finish. The pre-selection projection stays at `/bracket?view=projection`.
+- **Bracketology**: `/bracket?view=projection` projects the 64-team field, seeds 1–16 and the conference
   automatic bids (32 in 2026) from RPI, the AVCA poll and stored results. The weights live in
   `src/lib/bracketology.ts` and are published on the page; hand-fix a conference's automatic
   qualifier in `src/lib/auto-bid-overrides.ts` when the derived answer is wrong.
@@ -41,6 +44,7 @@ pnpm ingest today             # yesterday + today scores, then live set scores f
 pnpm ingest boxscores         # box scores for any finished match that lacks one
 pnpm ingest rankings          # AVCA poll, RPI, committee top 16
 pnpm ingest stats             # national individual and team leaders
+pnpm ingest bracket           # NCAA tournament bracket (also refreshed by today/nightly from selection day)
 pnpm ingest nightly           # all of the above for the last 3 days
 ```
 

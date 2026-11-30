@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { GameCell, RegionBracket } from "@/components/BracketView";
 import { Card, Empty } from "@/components/Card";
 import { TeamName } from "@/components/TeamName";
-import { daysUntil, fmtYmd, num, ordinal } from "@/lib/format";
+import { REGIONS, fieldOf, getBracket, regionNames, teamPath, type ResolvedGame } from "@/lib/bracket";
+import { daysUntil, fmtDateTime, fmtYmd, num, ordinal } from "@/lib/format";
 import {
   BUBBLE_SIZE,
   FIELD_SIZE,
@@ -13,12 +15,10 @@ import {
   type FieldEntry,
   type Resume,
 } from "@/lib/bracketology";
-import { FEATURED_TEAM, todayEastern } from "@/lib/season";
+import { FEATURED_TEAM, SELECTION_DAY, todayEastern } from "@/lib/season";
 import { teamView } from "@/lib/views";
 
-export const metadata = { title: "Bracketology" };
-
-const SELECTION_DAY = "2026-11-29";
+export const metadata = { title: "Bracket" };
 
 /** ncaa.com labels its tables "Through Games Oct. 04 2026"; keep just the date part. */
 function throughDate(asOf: string | null): string | null {
@@ -153,7 +153,185 @@ function BidRow({ b, featured }: { b: ConferenceBid; featured: string }) {
   );
 }
 
-export default async function BracketPage() {
+export default async function BracketPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  const sp = await searchParams;
+  const games = sp.view === "projection" ? [] : await getBracket();
+  return games.length ? <TournamentView games={games} /> : <ProjectionView bracketLoaded={sp.view === "projection"} />;
+}
+
+function opponentOf(g: ResolvedGame, slug: string) {
+  return g.top.slug === slug ? g.bottom : g.top;
+}
+
+/** One sentence on where the featured team stands in the real bracket. */
+function FeaturedPath({ games, regions }: { games: ResolvedGame[]; regions: Map<number, string> }) {
+  const path = teamPath(games, FEATURED_TEAM);
+  const team = games.flatMap((g) => [g.top, g.bottom]).find((s) => s.slug === FEATURED_TEAM)?.team;
+  if (!path || !team) return <p className="text-lg text-muted">The featured team is not in the field.</p>;
+  const name = <TeamName team={teamView(team)} size={28} bold featured />;
+  const seeding = path.seed ? `the No. ${path.seed} seed` : "unseeded";
+  const where = path.region ? ` in the ${regions.get(path.region)}` : "";
+  const sideName = (s: ReturnType<typeof opponentOf>) => (s.team ? `${s.seed ? `No. ${s.seed} ` : ""}${s.team.shortName}` : "the winner of the game before");
+
+  if (path.status === "champion") {
+    return (
+      <p className="text-lg">
+        {name} won the national championship as {seeding}
+        {where}.
+      </p>
+    );
+  }
+  if (path.status === "eliminated" && path.lastGame) {
+    const g = path.lastGame;
+    const opp = opponentOf(g, FEATURED_TEAM);
+    const mine = g.top.slug === FEATURED_TEAM ? g.top : g.bottom;
+    return (
+      <p className="text-lg">
+        {name}, {seeding}
+        {where}, went out in the <strong>{g.roundTitle.toLowerCase()}</strong> to {sideName(opp)}
+        {mine.sets != null && opp.sets != null ? `, ${opp.sets}-${mine.sets}` : ""}.
+      </p>
+    );
+  }
+  const next = path.next;
+  const wins = path.games.filter((g) => g.winner).length;
+  return (
+    <p className="text-lg">
+      {name} is <strong>{seeding}</strong>
+      {where}
+      {wins ? ` and has won ${wins} match${wins === 1 ? "" : "es"}` : ""}.
+      {next && (
+        <>
+          {" "}
+          {next.state === "live" ? "Playing now" : "Next"}: {next.roundTitle.toLowerCase()} against {sideName(opponentOf(next, FEATURED_TEAM))}
+          {next.state === "pre" && (next.startTime || next.gameDate) ? `, ${next.startTime ? fmtDateTime(next.startTime) : fmtYmd(next.gameDate!)}` : ""}.
+        </>
+      )}
+    </p>
+  );
+}
+
+/** How the pre-selection projection compares with the real field. */
+async function ProjectionReview({ games }: { games: ResolvedGame[] }) {
+  const b = await getBracketology(SELECTION_DAY);
+  if (!b.field.length) return null;
+  const actual = fieldOf(games);
+  const actualSlugs = new Set(actual.map((s) => s.slug));
+  const projectedSlugs = new Set(b.field.map((e) => e.resume.team.slug));
+  const hits = actual.filter((s) => projectedSlugs.has(s.slug)).length;
+  const missed = b.field.filter((e) => !actualSlugs.has(e.resume.team.slug));
+  const surprises = actual.filter((s) => !projectedSlugs.has(s.slug));
+  const seeded = actual.filter((s) => s.seed != null);
+  const projectedTop = new Set(b.field.slice(0, seeded.length).map((e) => e.resume.team.slug));
+  const seededHits = seeded.filter((s) => projectedTop.has(s.slug)).length;
+  const featuredProjected = b.field.find((e) => e.resume.team.slug === FEATURED_TEAM);
+
+  return (
+    <Card title="How the projection did">
+      <div className="space-y-2 text-sm">
+        <p>
+          The bracketology picked <strong>{hits} of {actual.length}</strong> teams in the field, and {seededHits} of the {seeded.length} seeded teams were in
+          its top {seeded.length} overall.
+          {featuredProjected ? ` It had ${featuredProjected.resume.team.shortName} ${ordinal(featuredProjected.overall)} overall.` : ""}
+        </p>
+        {missed.length > 0 && (
+          <p className="text-muted">
+            Projected in, left out:{" "}
+            {missed.map((e, i) => (
+              <span key={e.resume.team.slug}>
+                {i > 0 && ", "}
+                <Link href={`/teams/${e.resume.team.slug}`} className="hover:underline">
+                  {e.resume.team.shortName}
+                </Link>
+              </span>
+            ))}
+            .
+          </p>
+        )}
+        {surprises.length > 0 && (
+          <p className="text-muted">
+            In the field, not projected:{" "}
+            {surprises.map((s, i) => (
+              <span key={s.slug}>
+                {i > 0 && ", "}
+                <Link href={`/teams/${s.slug}`} className="hover:underline">
+                  {s.team?.shortName ?? s.slug}
+                </Link>
+              </span>
+            ))}
+            .
+          </p>
+        )}
+        <p className="text-xs text-muted">
+          The projection seeded 16 teams nationally; the committee seeded eight in each of the four regions. See the{" "}
+          <Link href="/bracket?view=projection" className="underline">
+            full projection
+          </Link>
+          .
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+function TournamentView({ games }: { games: ResolvedGame[] }) {
+  const regions = regionNames(games);
+  const field = fieldOf(games);
+  const finalFour = games.filter((g) => g.round >= 5).sort((a, b) => a.position - b.position);
+  const played = games.filter((g) => g.winner).length;
+  const live = games.filter((g) => g.state === "live").length;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 className="text-xl font-bold">NCAA Tournament</h1>
+        <p className="text-sm text-muted" data-testid="bracket-summary">
+          {field.length}-team field · {REGIONS.length} regions · {played} of {games.length} matches played{live ? ` · ${live} live` : ""}
+        </p>
+      </div>
+
+      <section className="rounded-xl border border-line bg-card p-5 shadow-sm">
+        <FeaturedPath games={games} regions={regions} />
+        <p className="mt-2 text-sm text-muted">
+          First and second rounds December 3–5 and regionals December 10–13 on campus; national semifinals and final December 17 and 20 in San Antonio.
+        </p>
+      </section>
+
+      {REGIONS.map((r) => (
+        <Card key={r} title={regions.get(r)}>
+          <RegionBracket games={games.filter((g) => g.region === r)} featured={FEATURED_TEAM} />
+        </Card>
+      ))}
+
+      <Card title="Final Four, San Antonio">
+        <div className="grid gap-3 sm:grid-cols-3">
+          {finalFour.map((g) => (
+            <div key={g.position}>
+              <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                {g.roundTitle}
+                {g.round === 5
+                  ? ` · ${games
+                      .filter((f) => f.nextPosition === g.position && f.region != null)
+                      .map((f) => regions.get(f.region!)?.replace(/ region$/, ""))
+                      .join(" v ")}`
+                  : ""}
+              </h3>
+              <GameCell g={g} featured={FEATURED_TEAM} />
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <ProjectionReview games={games} />
+
+      <p className="text-xs text-muted">
+        Bracket from ncaa.com; results from the same match data as the scores pages. Regions are named after their top seed.
+      </p>
+    </div>
+  );
+}
+
+async function ProjectionView({ bracketLoaded }: { bracketLoaded: boolean }) {
   const today = todayEastern();
   const b = await getBracketology(today);
   if (!b.field.length) {
@@ -178,17 +356,27 @@ export default async function BracketPage() {
         </p>
       </div>
 
-      {b.selectionDone ? (
+      {b.selectionDone && (
         <p className="rounded-lg border border-line bg-soft px-4 py-3 text-sm">
-          The field was announced on {fmtYmd(SELECTION_DAY, { month: "long", day: "numeric" })}. This page still shows the projection; the real bracket is not loaded
-          yet.
-        </p>
-      ) : (
-        <p className="text-sm text-muted">
-          {days} day{days === 1 ? "" : "s"} until the selection show on {fmtYmd(SELECTION_DAY, { weekday: "long", month: "long", day: "numeric" })}. Everything below
-          is a projection from RPI {b.rpiAsOf ? `(through ${throughDate(b.rpiAsOf)})` : ""}, the AVCA poll and completed matches — not an NCAA product.
+          The field was announced on {fmtYmd(SELECTION_DAY, { month: "long", day: "numeric" })}.{" "}
+          {bracketLoaded ? (
+            <>
+              This is the projection, kept for comparison; the{" "}
+              <Link href="/bracket" className="underline">
+                real bracket
+              </Link>{" "}
+              is on its own page.
+            </>
+          ) : (
+            "This page still shows the projection; the real bracket is not loaded yet."
+          )}
         </p>
       )}
+      <p className="text-sm text-muted">
+        {b.selectionDone ? "" : `${days} day${days === 1 ? "" : "s"} until the selection show on ${fmtYmd(SELECTION_DAY, { weekday: "long", month: "long", day: "numeric" })}. `}
+        Everything below is a projection from RPI {b.rpiAsOf ? `(through ${throughDate(b.rpiAsOf)})` : ""}, the AVCA poll and completed matches — not an NCAA
+        product.
+      </p>
 
       {/* Where the featured team stands. */}
       <section className="rounded-xl border border-line bg-card p-5 shadow-sm">

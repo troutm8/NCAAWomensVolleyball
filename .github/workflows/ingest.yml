@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "Ingest job (scores|today|teams|boxscores|rankings|stats|backfill|nightly)"
+        description: "Ingest job (scores|today|teams|boxscores|rankings|stats|bracket|backfill|nightly)"
         default: "nightly"
       args:
         description: "Extra CLI flags, e.g. --from 2026-10-01"
