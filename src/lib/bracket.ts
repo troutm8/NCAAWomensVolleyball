@@ -181,6 +181,31 @@ export function teamPath(games: ResolvedGame[], slug: string): TeamPath | null {
   };
 }
 
+/**
+ * The game whose winner fills one slot of `position`: used to say who a team is waiting
+ * on ("the winner of Florida and Florida A&M") before its next opponent is known.
+ */
+export function feederOf(games: ResolvedGame[], position: number, side: Side): ResolvedGame | null {
+  return games.find((g) => g.nextPosition === position && g.nextSlot === side) ?? null;
+}
+
+/** The other slot of a game, from one team's point of view. */
+export function opponentSide(g: ResolvedGame, slug: string): Side {
+  return g.top.slug === slug ? "bottom" : "top";
+}
+
+/** The game a team is waiting on for its next opponent; null once that opponent is known. */
+export function waitingOn(games: ResolvedGame[], next: ResolvedGame, slug: string): ResolvedGame | null {
+  const side = opponentSide(next, slug);
+  return next[side].slug ? null : feederOf(games, next.position, side);
+}
+
+/** True once every regional game is decided: the tournament is down to the Final Four. */
+export function isFinalFour(games: ResolvedGame[]): boolean {
+  const regional = games.filter((g) => g.round <= 4);
+  return regional.length > 0 && regional.every((g) => g.winner);
+}
+
 /** Load the stored bracket and resolve it against match results. Empty before selection. */
 export async function getBracket(season = SEASON_YEAR): Promise<ResolvedGame[]> {
   const d = await db();

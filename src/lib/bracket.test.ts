@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BracketGame, Match, Team } from "@/db/schema";
-import { fieldOf, regionNames, regionOf, resolveBracket, teamPath } from "./bracket";
+import { feederOf, fieldOf, isFinalFour, waitingOn, regionNames, regionOf, resolveBracket, teamPath } from "./bracket";
 
 const team = (slug: string): Team => ({
   slug,
@@ -118,6 +118,38 @@ describe("resolveBracket", () => {
     expect(fieldOf(r).map((s) => s.slug)).toEqual(["neb", "fdu", "sdsu", "mia"]);
     expect(regionNames(r).get(1)).toBe("NEB region");
     expect(regionNames(r).get(2)).toBe("Region 2");
+  });
+});
+
+describe("feederOf and isFinalFour", () => {
+  it("finds the game that fills a slot, and waits for every regional winner", () => {
+    const one = resolveBracket(games, new Map([["m101", match("m101", "neb", "fdu", 3, 0)]]), teams);
+    expect(feederOf(one, 201, "bottom")?.position).toBe(102);
+    expect(feederOf(one, 201, "top")?.position).toBe(101);
+    expect(feederOf(one, 999, "top")).toBeNull();
+    // Nebraska won; its second-round opponent comes from 102, which has not been played.
+    expect(waitingOn(one, one[2], "neb")?.position).toBe(102);
+    const both = resolveBracket(
+      games,
+      new Map([
+        ["m101", match("m101", "neb", "fdu", 3, 0)],
+        ["m102", match("m102", "mia", "sdsu", 3, 2)],
+      ]),
+      teams,
+    );
+    expect(waitingOn(both, both[2], "neb")).toBeNull();
+    // 201 is a round-2 game, so the slice is "regional" until it is decided too.
+    expect(isFinalFour(one)).toBe(false);
+    const all = resolveBracket(
+      [...games.slice(0, 2), { ...games[2], winnerSlug: "neb" }],
+      new Map([
+        ["m101", match("m101", "neb", "fdu", 3, 0)],
+        ["m102", match("m102", "mia", "sdsu", 3, 1)],
+      ]),
+      teams,
+    );
+    expect(isFinalFour(all)).toBe(true);
+    expect(isFinalFour([])).toBe(false);
   });
 });
 

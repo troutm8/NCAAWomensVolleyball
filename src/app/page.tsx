@@ -1,9 +1,12 @@
 import Link from "next/link";
+import { GameCell } from "@/components/BracketView";
 import { Card, Empty } from "@/components/Card";
 import { LiveScoreboard } from "@/components/LiveScoreboard";
 import { MatchRow } from "@/components/MatchRow";
 import { TeamLogo } from "@/components/TeamLogo";
 import { TeamName } from "@/components/TeamName";
+import { TeamBracketStatus } from "@/components/TournamentSummary";
+import { getBracket, isFinalFour, regionNames, teamPath, waitingOn, type ResolvedGame } from "@/lib/bracket";
 import { fmtDateTime, fmtYmd, daysUntil } from "@/lib/format";
 import {
   computeRecord,
@@ -28,13 +31,17 @@ export default async function HomePage() {
       </Empty>
     );
   }
-  const [teamMatches, ranks, todays, avca, rpi] = await Promise.all([
+  const [teamMatches, ranks, todays, avca, rpi, bracket] = await Promise.all([
     getTeamMatches(FEATURED_TEAM),
     getTeamCurrentRanks(FEATURED_TEAM),
     getMatchesByDate(today),
     getLatestRanking("avca"),
     getLatestRanking("rpi"),
+    getBracket(),
   ]);
+  // Tournament mode: once the bracket exists, tournament games lead and are labelled.
+  const roundOfMatch = new Map(bracket.map((g) => [g.matchId, g.roundTitle]));
+  const todaysTournament = todays.filter((m) => roundOfMatch.has(m.id));
   const record = computeRecord(FEATURED_TEAM, teamMatches);
   const finals = teamMatches.filter((m) => m.state === "final");
   const lastMatch = finals[finals.length - 1] ?? null;
@@ -42,7 +49,9 @@ export default async function HomePage() {
   const nextMatch = teamMatches.find((m) => m.state === "pre" && m.gameDate >= today) ?? null;
   const lastDetail = lastMatch ? await getMatch(lastMatch.id) : null;
   const tv = teamView(featured);
-  const todayViews = sortForFeatured(todays.map(matchView), FEATURED_TEAM);
+  const todayShown = todaysTournament.length ? todaysTournament : todays;
+  const todayViews = sortForFeatured(todayShown.map(matchView), FEATURED_TEAM);
+  const otherToday = todays.length - todayShown.length;
   const upcoming = teamMatches.filter((m) => m.state === "pre" && m.gameDate >= today).slice(0, 5);
   const avcaRank = ranks.avca?.rank;
 
@@ -77,11 +86,14 @@ export default async function HomePage() {
         </dl>
       </section>
 
+      {bracket.length > 0 && isFinalFour(bracket) && <FinalFour games={bracket} />}
+      {bracket.length > 0 && <TournamentCard games={bracket} />}
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Next / live match */}
         <Card title={liveMatch ? "Live now" : "Next match"}>
           {liveMatch || nextMatch ? (
-            <FeaturedMatch m={matchView(liveMatch ?? nextMatch!)} today={today} />
+            <FeaturedMatch m={matchView(liveMatch ?? nextMatch!)} today={today} round={roundOfMatch.get((liveMatch ?? nextMatch!).id)} />
           ) : (
             <Empty>No upcoming match scheduled.</Empty>
           )}
@@ -146,12 +158,22 @@ export default async function HomePage() {
       </div>
 
       {/* Today's scoreboard */}
-      <Card title={`Today · ${fmtYmd(today, { weekday: "long", month: "long", day: "numeric" })}`} action={<Link href={`/scores?date=${today}`} className="text-xs hover:underline">All scores →</Link>}>
+      <Card
+        title={`Today · ${fmtYmd(today, { weekday: "long", month: "long", day: "numeric" })}${todaysTournament.length ? " · NCAA Tournament" : ""}`}
+        action={<Link href={`/scores?date=${today}`} className="text-xs hover:underline">All scores →</Link>}
+      >
         {todayViews.length ? <LiveScoreboard matches={todayViews.slice(0, 12)} date={today} featured={FEATURED_TEAM} /> : <Empty>No matches today.</Empty>}
         {todayViews.length > 12 && (
           <p className="pt-2 text-right text-xs">
             <Link href={`/scores?date=${today}`} className="hover:underline">
               {todayViews.length - 12} more matches today →
+            </Link>
+          </p>
+        )}
+        {otherToday > 0 && (
+          <p className="pt-2 text-right text-xs">
+            <Link href={`/scores?date=${today}`} className="text-muted hover:underline">
+              {otherToday} other match{otherToday === 1 ? "" : "es"} today →
             </Link>
           </p>
         )}
@@ -175,13 +197,60 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function FeaturedMatch({ m, today }: { m: ReturnType<typeof matchView>; today: string }) {
+/** The featured team in the bracket: where it stands, its games so far, and who it is waiting on. */
+function TournamentCard({ games }: { games: ResolvedGame[] }) {
+  const regions = regionNames(games);
+  const path = teamPath(games, FEATURED_TEAM);
+  const feeder = path?.next ? waitingOn(games, path.next, FEATURED_TEAM) : null;
+  const cells = path ? [...path.games] : [];
+  return (
+    <Card title="NCAA Tournament" action={<Link href="/bracket" className="text-xs hover:underline">Full bracket →</Link>}>
+      <TeamBracketStatus games={games} regions={regions} slug={FEATURED_TEAM} />
+      {cells.length > 0 && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {cells.map((g) => (
+            <div key={g.position}>
+              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.roundTitle}</h3>
+              <GameCell g={g} featured={FEATURED_TEAM} />
+            </div>
+          ))}
+          {feeder && (
+            <div>
+              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Next opponent from</h3>
+              <GameCell g={feeder} featured={FEATURED_TEAM} />
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** December 17–20: the last three games, at the top of the page. */
+function FinalFour({ games }: { games: ResolvedGame[] }) {
+  const last = games.filter((g) => g.round >= 5).sort((a, b) => a.position - b.position);
+  return (
+    <Card title="Final Four, San Antonio" action={<Link href="/bracket" className="text-xs hover:underline">Full bracket →</Link>}>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {last.map((g) => (
+          <div key={g.position}>
+            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{g.roundTitle}</h3>
+            <GameCell g={g} featured={FEATURED_TEAM} />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function FeaturedMatch({ m, today, round }: { m: ReturnType<typeof matchView>; today: string; round?: string }) {
   const isHome = m.home.slug === FEATURED_TEAM;
   const opp = isHome ? m.away : m.home;
   const oppRank = isHome ? m.awayRank : m.homeRank;
   const d = daysUntil(m.gameDate, today);
   return (
     <div>
+      {round && <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-cardinal dark:text-red-300">NCAA Tournament · {round}</p>}
       <div className="flex items-center gap-3">
         <TeamLogo team={opp} size={44} />
         <div>

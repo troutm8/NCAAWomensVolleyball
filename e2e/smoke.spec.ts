@@ -37,6 +37,18 @@ test.describe("home", () => {
     await expect(page.getByRole("heading", { name: "NCAA RPI" })).toBeVisible();
   });
 
+  test("leads with the featured team's tournament once the bracket exists", async ({ page }) => {
+    await visit(page, "/");
+    const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "NCAA Tournament", exact: true }) });
+    if ((await card.count()) === 0) {
+      test.info().annotations.push({ type: "note", description: "bracket not loaded; no tournament card on the home page" });
+      return;
+    }
+    await expect(card.getByText(new RegExp(`${FEATURED}.*(is the No\\. \\d seed|is unseeded|went out in|won the national championship)|featured team is not in the field`))).toBeVisible();
+    await expect(card.getByRole("link", { name: /Full bracket/ })).toHaveAttribute("href", "/bracket");
+    expect(await card.locator("[data-bracket-game]").count()).toBeGreaterThan(0);
+  });
+
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 } });
 

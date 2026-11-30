@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { GameCell, RegionBracket } from "@/components/BracketView";
 import { Card, Empty } from "@/components/Card";
+import { TeamBracketStatus } from "@/components/TournamentSummary";
 import { TeamName } from "@/components/TeamName";
-import { REGIONS, fieldOf, getBracket, regionNames, teamPath, type ResolvedGame } from "@/lib/bracket";
-import { daysUntil, fmtDateTime, fmtYmd, num, ordinal } from "@/lib/format";
+import { REGIONS, fieldOf, getBracket, regionNames, type ResolvedGame } from "@/lib/bracket";
+import { daysUntil, fmtYmd, num, ordinal } from "@/lib/format";
 import {
   BUBBLE_SIZE,
   FIELD_SIZE,
@@ -159,58 +160,6 @@ export default async function BracketPage({ searchParams }: { searchParams: Prom
   return games.length ? <TournamentView games={games} /> : <ProjectionView bracketLoaded={sp.view === "projection"} />;
 }
 
-function opponentOf(g: ResolvedGame, slug: string) {
-  return g.top.slug === slug ? g.bottom : g.top;
-}
-
-/** One sentence on where the featured team stands in the real bracket. */
-function FeaturedPath({ games, regions }: { games: ResolvedGame[]; regions: Map<number, string> }) {
-  const path = teamPath(games, FEATURED_TEAM);
-  const team = games.flatMap((g) => [g.top, g.bottom]).find((s) => s.slug === FEATURED_TEAM)?.team;
-  if (!path || !team) return <p className="text-lg text-muted">The featured team is not in the field.</p>;
-  const name = <TeamName team={teamView(team)} size={28} bold featured />;
-  const seeding = path.seed ? `the No. ${path.seed} seed` : "unseeded";
-  const where = path.region ? ` in the ${regions.get(path.region)}` : "";
-  const sideName = (s: ReturnType<typeof opponentOf>) => (s.team ? `${s.seed ? `No. ${s.seed} ` : ""}${s.team.shortName}` : "the winner of the game before");
-
-  if (path.status === "champion") {
-    return (
-      <p className="text-lg">
-        {name} won the national championship as {seeding}
-        {where}.
-      </p>
-    );
-  }
-  if (path.status === "eliminated" && path.lastGame) {
-    const g = path.lastGame;
-    const opp = opponentOf(g, FEATURED_TEAM);
-    const mine = g.top.slug === FEATURED_TEAM ? g.top : g.bottom;
-    return (
-      <p className="text-lg">
-        {name}, {seeding}
-        {where}, went out in the <strong>{g.roundTitle.toLowerCase()}</strong> to {sideName(opp)}
-        {mine.sets != null && opp.sets != null ? `, ${opp.sets}-${mine.sets}` : ""}.
-      </p>
-    );
-  }
-  const next = path.next;
-  const wins = path.games.filter((g) => g.winner).length;
-  return (
-    <p className="text-lg">
-      {name} is <strong>{seeding}</strong>
-      {where}
-      {wins ? ` and has won ${wins} match${wins === 1 ? "" : "es"}` : ""}.
-      {next && (
-        <>
-          {" "}
-          {next.state === "live" ? "Playing now" : "Next"}: {next.roundTitle.toLowerCase()} against {sideName(opponentOf(next, FEATURED_TEAM))}
-          {next.state === "pre" && (next.startTime || next.gameDate) ? `, ${next.startTime ? fmtDateTime(next.startTime) : fmtYmd(next.gameDate!)}` : ""}.
-        </>
-      )}
-    </p>
-  );
-}
-
 /** How the pre-selection projection compares with the real field. */
 async function ProjectionReview({ games }: { games: ResolvedGame[] }) {
   const b = await getBracketology(SELECTION_DAY);
@@ -291,7 +240,7 @@ function TournamentView({ games }: { games: ResolvedGame[] }) {
       </div>
 
       <section className="rounded-xl border border-line bg-card p-5 shadow-sm">
-        <FeaturedPath games={games} regions={regions} />
+        <TeamBracketStatus games={games} regions={regions} slug={FEATURED_TEAM} />
         <p className="mt-2 text-sm text-muted">
           First and second rounds December 3–5 and regionals December 10–13 on campus; national semifinals and final December 17 and 20 in San Antonio.
         </p>

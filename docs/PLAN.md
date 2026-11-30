@@ -416,3 +416,22 @@ is in, the reveal is not); bracket page for Nov 29, fed by the real field.
 Still to do, in order: home page tournament mode (Stanford's path first, Final Four mode
 for December 17–20); a tighter score refresh during tournament match windows (GitHub's cron
 has been firing every few hours, not every 20 minutes); season archive for 2027.
+
+**2026-11-30.** Home page tournament mode (plan step 23).
+
+- **Once the bracket exists, the home page leads with it.** A "NCAA Tournament" card under
+  the team header gives the featured team's seed, region and next opponent in one sentence
+  (shared with `/bracket` as `TeamBracketStatus` in `src/components/TournamentSummary.tsx`),
+  then its bracket games so far. When the next opponent is not settled yet it says so ("the
+  winner of No. 2 Florida and Florida A&M") and shows that game too, via `waitingOn` /
+  `feederOf` in `src/lib/bracket.ts`.
+- **Final Four mode is automatic.** `isFinalFour` turns true when every regional game has a
+  winner, and the semifinals and final then sit at the top of the page. No date switch.
+- **Today's scoreboard shows tournament matches only** while there are any, with a link to the
+  rest, and the next-match card labels a tournament match with its round.
+- One smoke test added: the home page's tournament card, when the bracket is loaded.
+
+Still to do, in order: a tighter score refresh during tournament match windows (GitHub's cron
+runs about 4 of the 46 scheduled ingests a day, and the nightly starts 8–10 hours late; plan
+is an external timer calling the workflow's dispatch API); live set scores on `/bracket`;
+season archive for 2027.
