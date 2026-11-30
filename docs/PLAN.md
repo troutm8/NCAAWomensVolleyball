@@ -435,3 +435,26 @@ Still to do, in order: a tighter score refresh during tournament match windows (
 runs about 4 of the 46 scheduled ingests a day, and the nightly starts 8–10 hours late; plan
 is an external timer calling the workflow's dispatch API); live set scores on `/bracket`;
 season archive for 2027.
+
+**2026-11-30, later.** The score refresh moves to an external timer.
+
+- **GitHub's cron was the bottleneck, not the job.** Over the last ten days of November it ran
+  3–5 of the 46 scheduled ingests a day (the `*/20` entries mostly never fired) and started the
+  03:17 Central nightly between 16:50 and 18:15 UTC, 8–10 hours late. A `today` run takes
+  20–60 seconds, and the repository is public, so Actions minutes are free; only the timer
+  was unreliable. Vercel cron was ruled out because the hobby plan allows once a day.
+- **The workflow is now started from outside** by a cron-job.org job calling
+  `POST /repos/{owner}/{repo}/actions/workflows/ingest.yml/dispatches` with a fine-grained
+  token limited to this repository's Actions. Setup is in the README under "Scheduled
+  ingest". `today` is the default dispatch job.
+- **Hardened for an outside caller.** `job` is a `choice` input (GitHub rejects other values),
+  and both inputs reach the shell as environment variables instead of being interpolated
+  into the script.
+- **One concurrency group per job** (`ingest-today`, `ingest-nightly`, ...). With a single
+  shared group, a burst of `today` dispatches could cancel a waiting nightly.
+- **GitHub's schedules stay as a backstop** on off-peak minutes (08:43 nightly, Monday 18:47
+  rankings, and a `today` fallback at :23 past 21, 00, 03 and 06 UTC).
+- Linted with actionlint 1.7.7.
+
+Still to do, in order: create the token and the cron-job.org job (owner's accounts); live set
+scores on `/bracket`; season archive for 2027.

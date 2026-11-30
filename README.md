@@ -14,9 +14,10 @@ Plan and design notes: [docs/PLAN.md](docs/PLAN.md).
 - **Database**: Postgres. Locally an embedded [PGlite](https://pglite.dev) file in
   `.data/pglite` is used when `DATABASE_URL` is unset; in production point `DATABASE_URL`
   at a free Neon database.
-- **Ingestion**: `pnpm ingest <job>` (see `src/ingest/cli.ts`). GitHub Actions runs it on a
-  schedule (`.github/workflows/ingest.yml`): nightly full refresh, Monday rankings, and
-  score refreshes every 20 minutes on match days.
+- **Ingestion**: `pnpm ingest <job>` (see `src/ingest/cli.ts`), run by the GitHub Actions
+  workflow `.github/workflows/ingest.yml`. An external cron service triggers the score
+  refresh every 10 minutes on match days (see [Scheduled ingest](#scheduled-ingest));
+  GitHub's own schedule is only a backstop.
 - **Web app**: Next.js 15 App Router, server-rendered from the database. The home page and
   scores page overlay live set scores from `/api/live` while matches are in progress.
 - **Tournament**: from selection day `/bracket` shows the real 64-team bracket from ncaa.com,
@@ -76,3 +77,37 @@ Rebuild with `pnpm ingest teams --rebuild` and audit with `pnpm tsx scripts/audi
    (default `America/Los_Angeles`) and `FEATURED_TEAM` (default `stanford`).
 4. Optional but recommended: self-host the ncaa-api mirror (it ships a Dockerfile) and set
    `NCAA_API_BASE` as a repository variable so ingestion does not depend on the public demo host.
+
+## Scheduled ingest
+
+GitHub's built-in schedule is unreliable: in November 2026 it ran about 4 of the 46 scheduled
+ingests a day. The workflow's schedules stay as a backstop, and an outside timer starts the
+workflow through GitHub's API instead, which GitHub runs within seconds.
+
+1. **A GitHub token that can only start workflows.** GitHub → Settings → Developer settings →
+   Fine-grained tokens → Generate new token. Repository access: *only this repository*.
+   Permissions: *Actions: Read and write*, nothing else. Give it an expiry after the season.
+2. **A job on [cron-job.org](https://cron-job.org)** (free):
+   - URL: `https://api.github.com/repos/troutm8/NCAAWomensVolleyball/actions/workflows/ingest.yml/dispatches`
+   - Method `POST`, body `{"ref":"main","inputs":{"job":"today"}}`
+   - Headers: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
+     `X-GitHub-Api-Version: 2022-11-28`
+   - Schedule: every 10 minutes, 12:00–23:59 Pacific, on match days.
+   - Success is HTTP `204` with an empty body.
+3. Optionally a second job with `"job":"nightly"` once a day around 03:30 Central, so box
+   scores and rankings do not wait on GitHub's schedule either.
+
+To try the token by hand:
+
+```bash
+curl -i -X POST \
+  -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+  -H "X-GitHub-Api-Version: 2022-11-28" \
+  https://api.github.com/repos/troutm8/NCAAWomensVolleyball/actions/workflows/ingest.yml/dispatches \
+  -d '{"ref":"main","inputs":{"job":"today"}}'
+```
+
+Each job type has its own queue: one run and at most one waiting. When a third request
+arrives, GitHub cancels the waiting one, so a few **cancelled** `today` runs in the Actions
+list are expected and harmless. The `job` input is a fixed list; anything else is rejected.
+

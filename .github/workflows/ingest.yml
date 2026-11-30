@@ -1,25 +1,30 @@
 name: Ingest data
 
+# GitHub runs scheduled workflows best-effort: in November 2026 it ran about 4 of the 46
+# scheduled ingests a day and started the nightly 8–10 hours late. The score refresh is
+# therefore driven from outside, by a cron service calling this workflow's dispatch API
+# (see "Scheduled ingest" in the README). The schedules below are only a backstop, on
+# off-peak minutes because GitHub drops runs most at the top of the hour.
 on:
   schedule:
-    # Nightly full refresh at 03:17 US Central (08:17 UTC during CDT, 09:17 UTC during CST).
-    - cron: "17 8 * * *"
-    # Monday poll + RPI refresh at ~13:40 US Central.
-    - cron: "40 18 * * 1"
-    # Live-day score refresh every 20 minutes from 15:00 to 23:59 UTC (10am–6:59pm CT) and 00:00–05:59 UTC.
-    - cron: "*/20 15-23 * * *"
-    - cron: "*/20 0-5 * * *"
+    - cron: "43 8 * * *" # nightly, ~03:43 US Central
+    - cron: "47 18 * * 1" # Monday poll + RPI, ~13:47 US Central
+    - cron: "23 21,0,3,6 * * *" # score refresh fallback during the US afternoon and evening
   workflow_dispatch:
     inputs:
       job:
-        description: "Ingest job (scores|today|teams|boxscores|rankings|stats|bracket|backfill|nightly)"
-        default: "nightly"
+        description: "Ingest job"
+        type: choice
+        default: today
+        options: [today, nightly, scores, boxscores, rankings, stats, bracket, teams, backfill]
       args:
         description: "Extra CLI flags, e.g. --from 2026-10-01"
         default: ""
 
+# One queue per job, so a burst of score refreshes never bumps a waiting nightly. With
+# Neon different jobs can safely overlap; the same job twice cannot usefully.
 concurrency:
-  group: ingest
+  group: ingest-${{ inputs.job || (github.event.schedule == '43 8 * * *' && 'nightly') || (github.event.schedule == '47 18 * * 1' && 'rankings') || 'today' }}
   cancel-in-progress: false
 
 jobs:
@@ -30,6 +35,9 @@ jobs:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       NCAA_API_BASE: ${{ vars.NCAA_API_BASE || 'https://ncaa-api.henrygd.me' }}
       FEATURED_TEAM: ${{ vars.FEATURED_TEAM || 'stanford' }}
+      # Inputs reach the shell as environment variables, never pasted into the script.
+      INGEST_JOB: ${{ inputs.job || (github.event.schedule == '43 8 * * *' && 'nightly') || (github.event.schedule == '47 18 * * 1' && 'rankings') || 'today' }}
+      INGEST_ARGS: ${{ inputs.args }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -42,21 +50,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Apply migrations
         run: pnpm db:migrate
-      - name: Pick job
-        id: pick
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "job=${{ github.event.inputs.job }}" >> "$GITHUB_OUTPUT"
-            echo "args=${{ github.event.inputs.args }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "17 8 * * *" ]; then
-            echo "job=nightly" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "40 18 * * 1" ]; then
-            echo "job=rankings" >> "$GITHUB_OUTPUT"
-          else
-            echo "job=today" >> "$GITHUB_OUTPUT"
-          fi
       - name: Run ingest
-        run: pnpm ingest ${{ steps.pick.outputs.job }} ${{ steps.pick.outputs.args }}
+        # $INGEST_ARGS is unquoted on purpose so "--from 2026-10-01" splits into two words.
+        run: pnpm ingest "$INGEST_JOB" $INGEST_ARGS
       - name: Load new box scores after score refresh
-        if: steps.pick.outputs.job == 'today'
+        if: env.INGEST_JOB == 'today'
         run: pnpm ingest boxscores --limit 60
