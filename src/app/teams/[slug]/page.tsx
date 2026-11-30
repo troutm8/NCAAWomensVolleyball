@@ -7,6 +7,7 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { TeamName } from "@/components/TeamName";
 import { fmtYmd, num, pct } from "@/lib/format";
 import {
+  SPLITS,
   computeRecord,
   confName,
   getTeam,
@@ -123,6 +124,38 @@ export default async function TeamPage({ params }: { params: Promise<{ slug: str
           )}
         </Card>
       </div>
+
+      {record.splits.overall.matches[0] + record.splits.overall.matches[1] > 0 && (
+        <Card title="Set record">
+          <div className="overflow-x-auto">
+            <table className="data w-full text-sm">
+              <thead>
+                <tr>
+                  <th>Split</th>
+                  <th className="r">Matches</th>
+                  <th className="r">Sets</th>
+                  <th className="r">Set %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SPLITS.map(({ key, label }) => {
+                  const s = record.splits[key];
+                  const played = s.sets[0] + s.sets[1];
+                  return (
+                    <tr key={key}>
+                      <td>{label}</td>
+                      <td className="r tabular">{s.matches.join("-")}</td>
+                      <td className="r tabular">{s.sets.join("-")}</td>
+                      <td className="r tabular">{played ? pct(s.sets[0] / played) : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-muted">Top 25 is the opponent&apos;s AVCA rank on the day of the match, as ncaa.com listed it.</p>
+        </Card>
+      )}
 
       {resume && resume.record.wins + resume.record.losses > 0 && (
         <Card

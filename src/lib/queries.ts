@@ -127,7 +127,24 @@ export type TeamRecord = {
   streak: string;
   last5: ("W" | "L")[];
   vsRanked: [number, number];
+  /** Match and set records split by opponent and venue. */
+  splits: Record<SplitKey, SplitRecord>;
 };
+
+/** Won-lost pairs for one split: matches and the sets inside them. */
+export type SplitRecord = { matches: [number, number]; sets: [number, number] };
+
+export const SPLITS = [
+  { key: "overall", label: "Overall" },
+  { key: "vsTop25", label: "vs AVCA top 25" },
+  { key: "conference", label: "Conference" },
+  { key: "nonConference", label: "Non-conference" },
+  { key: "home", label: "Home" },
+  { key: "away", label: "Road" },
+  { key: "neutral", label: "Neutral" },
+] as const;
+
+export type SplitKey = (typeof SPLITS)[number]["key"];
 
 /** Derive a team's record from its finished matches (chronological input). */
 export function computeRecord(slug: string, ms: Match[]): TeamRecord {
@@ -144,6 +161,7 @@ export function computeRecord(slug: string, ms: Match[]): TeamRecord {
     streak: "—",
     last5: [],
     vsRanked: [0, 0],
+    splits: Object.fromEntries(SPLITS.map((s) => [s.key, { matches: [0, 0], sets: [0, 0] }])) as Record<SplitKey, SplitRecord>,
   };
   const results: ("W" | "L")[] = [];
   for (const m of ms) {
@@ -162,6 +180,15 @@ export function computeRecord(slug: string, ms: Match[]): TeamRecord {
     const bucket = m.neutral ? r.neutral : isHome ? r.home : r.away;
     bucket[won ? 0 : 1]++;
     if (oppRank && oppRank <= 25) r.vsRanked[won ? 0 : 1]++;
+
+    const keys: SplitKey[] = ["overall", m.conferenceMatch ? "conference" : "nonConference", m.neutral ? "neutral" : isHome ? "home" : "away"];
+    if (oppRank && oppRank <= 25) keys.push("vsTop25");
+    for (const k of keys) {
+      const s = r.splits[k];
+      s.matches[won ? 0 : 1]++;
+      s.sets[0] += mine;
+      s.sets[1] += theirs;
+    }
   }
   r.last5 = results.slice(-5);
   if (results.length) {

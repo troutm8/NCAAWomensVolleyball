@@ -458,3 +458,16 @@ season archive for 2027.
 
 Still to do, in order: create the token and the cron-job.org job (owner's accounts); live set
 scores on `/bracket`; season archive for 2027.
+
+**2026-11-30, evening.** Set records by split on the team page.
+
+- **A "Set record" card on `/teams/[slug]`** shows matches, sets and set percentage overall,
+  vs the AVCA top 25, in and out of conference, and at home, on the road and at neutral sites.
+  Computed in `computeRecord` (`splits`, keyed by `SPLITS` in `src/lib/queries.ts`) from the
+  same finished `matches` rows as the rest of the record, and unit-tested.
+- **Top 25 means the opponent's AVCA rank on the match day**, as ncaa.com's scoreboard
+  carried it (`homeRank` / `awayRank`), which is the same rule as the existing "vs top 25"
+  match record. The tournament resume card uses current RPI instead; the two answer different
+  questions and are labelled.
+- Neutral-site matches get their own row, so home, road and neutral add up to the overall
+  record; conference and non-conference do too.

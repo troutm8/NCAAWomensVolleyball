@@ -32,4 +32,22 @@ describe("computeRecord", () => {
     expect(r.last5).toEqual(["W", "L", "W", "W"]);
     expect([r.setsWon, r.setsLost]).toEqual([11, 4]);
   });
+
+  it("splits set records by opponent rank, conference and venue", () => {
+    const ms = [
+      m({ id: "1", homeSlug: "stanford", awaySlug: "a", homeSets: 3, awaySets: 0 }),
+      m({ id: "2", homeSlug: "b", awaySlug: "stanford", homeSets: 3, awaySets: 2, homeRank: 1 }),
+      m({ id: "3", homeSlug: "stanford", awaySlug: "c", homeSets: 3, awaySets: 1, conferenceMatch: true, awayRank: 25 }),
+      m({ id: "4", homeSlug: "d", awaySlug: "stanford", homeSets: 0, awaySets: 3, neutral: true, conferenceMatch: true, homeRank: 26 }),
+      m({ id: "5", homeSlug: "stanford", awaySlug: "e", homeSets: null, awaySets: null, state: "pre", awayRank: 2 }),
+    ];
+    const { splits } = computeRecord("stanford", ms);
+    expect(splits.overall).toEqual({ matches: [3, 1], sets: [11, 4] });
+    expect(splits.vsTop25).toEqual({ matches: [1, 1], sets: [5, 4] });
+    expect(splits.conference).toEqual({ matches: [2, 0], sets: [6, 1] });
+    expect(splits.nonConference).toEqual({ matches: [1, 1], sets: [5, 3] });
+    expect(splits.home).toEqual({ matches: [2, 0], sets: [6, 1] });
+    expect(splits.away).toEqual({ matches: [0, 1], sets: [2, 3] });
+    expect(splits.neutral).toEqual({ matches: [1, 0], sets: [3, 0] });
+  });
 });
